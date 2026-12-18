@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Сани Деда Мороза</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    
+    @font-face {
+      font-family: 'Monomakh';
+      src: url('/fonts/monomakh.woff2') format('woff2');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'Montserrat';
+      src: url('/fonts/montserrat.woff2') format('woff2');
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Montserrat', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background-color: #0f172a;
+    }
+
+    /* Акцентный шрифт только для заголовка «Подсказка» */
+    .hint-header h1 {
+      font-family: 'Monomakh', sans-serif;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+
+    button, .hint-text {
+     font-family: inherit; /* явно наследуем шрифт от body */
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* --- Снег: теперь поверх всего (z-index 9999) --- */
+    #snow-layer {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 9999;
+      overflow: hidden;
+    }
+    .snowflake {
+      position: absolute;
+      top: -10px;
+      color: #ffffff;
+      font-size: 1em;
+      animation: fall linear infinite;
+    }
+    @keyframes fall {
+      to { transform: translateY(110vh); }
+    }
+
+    /* --- Подсказка --- */
+    /* Контейнер */
+    #hint-modal {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.85);
+      z-index: 9998;
+      backdrop-filter: blur(4px);
+    }
+
+    /* Окошко подсказки */
+    .hint-card {
+      background: #ffffff;
+      border-radius: 24px;
+      width: calc(100% - 40px);
+      max-width: 640px;
+
+      /* Высота: не растягиваем на весь экран, а делаем адаптивной */
+      height: auto;
+      max-height: 70vh;          /* максимум 70% высоты экрана */
+      min-height: fit-content;   /* минимально по контенту */
+
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      /* Фиксируем строки так, чтобы карточка не тянулась на всю высоту */
+      grid-template-rows: max-content 1fr max-content;
+      gap: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+      padding: 12px;
+      position: relative;
+    }
+
+    .hint-header {
+      grid-column: span 2;
+      text-align: center;
+      margin-top: 12px;
+    }
+
+    .hint-img-wrapper {
+      grid-column: 1 / 2;
+      grid-row: 2 / 4;
+      width: 100%;
+      height: 100%;
+      position: relative;
+      overflow: visible;
+    }
+    .hint-img {
+      width: 100%;
+      height: auto;
+      display: block;
+      object-fit: contain;
+      transform: translateY(40px); /* «наезд» снеговика на кнопку */
+    }
+
+    .hint-text-area {
+      grid-column: 2 / 3;
+      grid-row: 2 / 3;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      padding-top: 20px;
+    }
+    .hint-text {
+      font-size: 15px;
+      line-height: 1.4;
+      color: #333;
+    }
+
+    #close-hint-btn {
+      grid-column: span 2;
+      justify-self: stretch;
+      align-self: end;
+      background-color: #3b82f6;
+      color: white;
+      border: none;
+      padding: 18px;
+      border-radius: 16px;
+      font-weight: bold;
+      font-size: 17px;
+      cursor: pointer;
+      transition: transform 0.2s, background 0.2s;
+    }
+    #close-hint-btn:hover {
+      background-color: #2563eb;
+      transform: scale(1.02);
+    }
+    #close-hint-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* --- Кнопка «Добавить в маршрут» + Дед Мороз --- */
+    #save-btn-wrapper {
+      position: fixed;
+      left: 20px;
+      right: 20px;
+      bottom: 70px;
+      z-index: 1000;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-start;
+      gap: 20px;
+    }
+
+    #save-btn {
+      width: 100%;
+      background-color: #ef4444;
+      color: white;
+      border: 2px solid #333333;
+      padding: 22px 20px;
+      border-radius: 16px;
+      font-size: 18px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 25px 25px rgba(255, 255, 255, 0.78);
+      transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      text-align: left;
+      position: relative;
+    }
+    #save-btn:hover {
+      transform: translateY(-6px) scale(1.03);
+    }
+    #save-btn:active {
+      transform: translateY(0) scale(0.97);
+    }
+
+    .dancing-santa {
+      position: fixed;
+      bottom: 70px;
+      right: -60px;
+      height: calc(29vh);
+      width: auto;
+      z-index: 1001;
+      pointer-events: none;
+      filter: drop-shadow(0 4px 7px rgba(255, 255, 255, 0.78));
+    }
+
+    /* --- Кнопка с вопросиком (повторная подсказка) --- */
+    #help-btn {
+      position: fixed;
+      top: 20px;
+      right: min(20px, 5vw);   /* не дальше 5% ширины экрана от правого края */
+      z-index: 1001;
+      background-color: rgba(255, 255, 255, 0.5); /* полупрозрачный белый фон */
+      color: orange;
+      border: 3px solid orange;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      font-size: 30px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.2s, border-color 0.2s, background-color 0.2s;
+    }
+    #help-btn:hover {
+      background-color: rgba(255, 255, 255, 0.8);  /* при наведении цвет плотнее */
+      border-color: orange;
+      transform: scale(1.05);
+    }
+    #help-btn:active {
+      color: #cccccc;
+      transform: scale(0.95);
+      border-color: #cccccc;
+    }
+
+    /* --- Статус --- */
+    #status {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);   /* сдвигает блок на половину его ширины влево — центрирует */
+      z-index: 1000;
+      color: black;
+      font-size: 14px;
+      display: none;
+      padding: 8px 12px;
+      text-align: center;
+      max-width: calc(100% - 40px);  /* чтобы длинный текст не вылезал за края на узких экранах */
+    }
+
+    /* --- Подарок на круге --- */
+    .gift-icon {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 60px;
+      height: 60px;
+      opacity: 0.8;
+      pointer-events: none;
+    }
+    
+    #success-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      z-index: 10000;        /* выше снега (9999), подсказки (9998) и всего остального */
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #success-overlay img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;   /* гифка целиком в экране */
+      display: block;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Слой снега (теперь поверх всего, включая подсказку) -->
+  <div id="snow-layer"></div>
+
+  <!-- Кнопка с вопросиком -->
+  <button id="help-btn" title="Подсказка">?</button>
+
+  <!-- Карта -->
+  <div id="map"></div>
+
+  <!-- Статус -->
+  <div id="status"></div>
+
+  <!-- Кнопка + Дед Мороз -->
+  <div id="save-btn-wrapper">
+    <button id="save-btn">Добавить в маршрут</button>
+    <img src="dedmoroz.webp" alt="Дед Мороз" class="dancing-santa">
+  </div>
+
+  <!-- Модальное окно подсказки -->
+  <div id="hint-modal">
+    <div class="hint-card">
+      <div class="hint-header">
+        <h1>Подсказка</h1>
+      </div>
+      <div class="hint-img-wrapper">
+        <img src="snowman.webp" alt="Снеговик" class="hint-img">
+      </div>
+      <div class="hint-text-area">
+        <p class="hint-text">Тапни по экрану, чтобы передвинуть туда выделенную область.</p>
+      </div>
+      <button id="close-hint-btn">Понял</button>
+    </div>
+  </div>
+
+  <!-- Аудио -->
+  <audio id="bg-music" loop>
+    <source src="music.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="tap-sound">
+    <source src="click.mp3" type="audio/mpeg">
+  </audio>
+  
+  <!-- Успех: полноэкранная гифка -->
+  <div id="success-overlay">
+    <img src="santa-paws.webp" alt="Успех">
+  </div>
+
+  <!-- Победная музыка (зацикливается сама через loop) -->
+  <audio id="success-music" loop>
+     <source src="santa-paws.mp3" type="audio/mpeg">
+  </audio>
+
+  <!-- Скрипт Leaflet -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    const RADIUS_M = 1700;
+    const START = [44.827922, 20.426471];
+
+    // Инициализация карты
+    const map = L.map('map').setView(START, 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '' }).addTo(map);
+
+    // Круг синего цвета
+    const circle = L.circle(START, { 
+      radius: RADIUS_M, 
+      color: '',       
+      fillColor: '#3b82f6',
+      fillOpacity: 0.28
+    }).addTo(map);
+    
+    const giftImg = L.imageOverlay('gift.png', circle.getBounds()).addTo(map);
+    giftImg.getElement().classList.add('gift-icon');
+
+    let pos = null;
+
+    function playTapSound() {
+      const tapSound = document.getElementById('tap-sound');
+      if (tapSound) {
+        tapSound.currentTime = 0; 
+        tapSound.play().catch(e => console.log('Звук заблокирован браузером'));
+      }
+    }
+
+    map.on('click', e => {
+      pos = e.latlng;
+      circle.setLatLng(pos);
+      giftImg.setBounds(circle.getBounds());
+      playTapSound();
+    });
+
+    const btn = document.getElementById('save-btn');
+    const status = document.getElementById('status');
+    const hintModal = document.getElementById('hint-modal');
+    const closeHintBtn = document.getElementById('close-hint-btn');
+    const helpBtn = document.getElementById('help-btn');
+    const bgMusic = document.getElementById('bg-music');
+
+    function showStatus(text, isError = false) {
+      status.textContent = text;
+      status.style.display = 'block';
+      status.style.color = isError ? '#b91c1c' : '#000000';
+      status.style.fontWeight = isError ? '600' : 'normal';
+
+      clearTimeout(showStatus._timer);
+      const delay = isError ? 15000 : 3000;
+      showStatus._timer = setTimeout(() => {
+      status.style.display = 'none';
+      status.style.color = '#000000';
+      status.style.fontWeight = 'normal';
+      }, delay);
+    }
+
+    // Функция безопасного запуска музыки
+    function startMusic() {
+      if (!bgMusic) return;
+      bgMusic.volume = 0.3;
+      bgMusic.play().catch(e => {
+        console.log('Автоплей заблокирован браузером', e);
+      });
+    }
+    
+    function showSuccess() {
+      const overlay = document.getElementById('success-overlay');
+      const successMusic = document.getElementById('success-music');
+
+      // 1. Останавливаем фоновую музыку
+      if (bgMusic) bgMusic.pause();
+
+      // 2. Показываем оверлей с гифкой
+      overlay.style.display = 'flex';
+
+      // 3. Запускаем победную музыку с начала
+      successMusic.currentTime = 0;
+      successMusic.volume = 0.3;
+      successMusic.play().catch(e => {
+        console.log('Победная музыка заблокирована браузером', e);
+      });
+    }
+
+    // Открытие подсказки по кнопке «?»
+    helpBtn.addEventListener('click', () => {
+      hintModal.style.display = 'flex';
+      startMusic();
+      playTapSound();
+    });
+
+    closeHintBtn.addEventListener('click', () => {
+      hintModal.style.display = 'none';
+      playTapSound();
+      // Запускаем музыку при первом закрытии подсказки, если она ещё не играет
+      if (bgMusic && bgMusic.paused) {
+        startMusic();
+      }
+    });
+
+    btn.addEventListener('click', async () => {
+      if (!pos) {
+        showStatus('Сначала выбери область!', true);
+        playTapSound();
+        return;
+      }
+
+      btn.disabled = true;
+      const originalText = btn.innerText;
+      btn.innerText = 'Сохраняю...';
+      showStatus('Сохраняю...');
+      playTapSound();
+
+      try {
+        const res = await fetch('/api/save-point', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lat: pos.lat,
+            lng: pos.lng,
+            radius: RADIUS_M
+          })
+        });
+
+        const text = await res.text();
+
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try {
+            const errJson = JSON.parse(text);
+            detail += ': ' + (errJson.message || errJson.error || text.slice(0, 200));
+          } catch {
+            detail += ' — сервер вернул не JSON. Проверьте netlify.toml (redirect /api/*)';
+          }
+          showStatus('❌ ' + detail, true);
+          btn.innerText = originalText;
+          return;
+        }
+
+        let data;
+
+        try {
+          data = JSON.parse(text);
+        } catch {
+          showStatus('❌ Сервер вернул не JSON: ' + text.slice(0, 150), true);
+          btn.innerText = originalText;
+          return;
+        }
+
+        if (data.status === 'saved') {
+          showSuccess();          // ← оверлей + смена музыки: вместо showStatus
+        } else {
+          showStatus('❌ ' + (data.message || 'неизвестная ошибка'), true);
+        }
+        btn.innerText = originalText;
+
+      } catch (e) {
+        console.error(e);
+        showStatus('❌ Сеть: ' + (e.message || 'ошибка соединения'), true);
+        btn.innerText = originalText;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+        
+
+    // Генерация снега
+    function createSnow() {
+      const snowLayer = document.getElementById('snow-layer');
+      for (let i = 0; i < 50; i++) {
+        const flake = document.createElement('div');
+        flake.textContent = '❄';
+        flake.className = 'snowflake';
+        flake.style.left = Math.random() * 100 + 'vw';
+        flake.style.animationDuration = Math.random() * 3 + 2 + 's';
+        flake.style.opacity = Math.random();
+        snowLayer.appendChild(flake);
+      }
+    }
+    createSnow();
+  </script>
+</body>
+</html>
